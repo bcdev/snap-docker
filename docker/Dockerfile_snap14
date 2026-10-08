@@ -18,8 +18,8 @@
 # Deploy the container (quay.io login with bcdev-2 credentials):
 #   > docker ps
 #   > docker login
-#   > docker commit <CONTAINER ID> quay.io/bcdev/snap14_python
-#   > docker push quay.io/bcdev/snap14_python
+#   > docker commit <CONTAINER ID> quay.io/bcdev/snap14
+#   > docker push quay.io/bcdev/snap14
 
 # Executed on BC wvcci_vm (Ubuntu 22.04, Docker v24.0.2)
 
