@@ -1,0 +1,123 @@
+stages:
+  - prepare
+  - build
+
+variables:
+  # SNAP configuration
+  SNAP_VERSION:
+    value: "14.0.0"
+    options:
+      - "14.0.0"
+      # - "15.0.0"      
+    description: "SNAP installer version"
+
+  SNAP_UPDATE_MODULES:
+    value: "true"
+    options:
+      - "true"
+      - "false"
+    description: "Update SNAP modules during installation"
+
+  SNAP_INSTALL_PYTHON:
+    value: "false"
+    options:
+      - "true"
+      - "false"
+    description: "Install Python support in SNAP"  
+
+  # IMAGE_TAG:
+  #   value: "main"
+  #   options:
+  #     - "main"
+  #     - "python"
+  #     - "modules"
+  #     - "modules-python"
+  #   description: "Docker image tag used"
+
+prepare_variables:
+  stage: prepare
+  script:
+    - |
+      if [ "$SNAP_UPDATE_MODULES" = "true" ]; then
+        if [ "$SNAP_INSTALL_PYTHON" = "true" ]; then
+          IMAGE_TAG="modules-python"
+        else
+          IMAGE_TAG="modules"
+        fi
+      else
+        if [ "$SNAP_INSTALL_PYTHON" = "true" ]; then
+          IMAGE_TAG="python"
+        else
+          IMAGE_TAG="main"
+        fi
+      fi
+      SNAP_VERSION_FOLDER=$(echo "$SNAP_VERSION" | cut -d. -f1,2)
+
+      cat > variables.env <<EOF
+      QUAY_IMAGE=quay.io/bcdev/snap${SNAP_VERSION_FOLDER}
+      IMAGE_TAG=${IMAGE_TAG}
+      SNAP_VERSION_FOLDER=${SNAP_VERSION_FOLDER}
+      EOF
+  artifacts:
+    reports:
+      dotenv: variables.env
+
+build-multiplatform:
+  image: docker:cli
+
+  services:
+    - name: docker:dind
+      alias: docker
+
+  stage: build
+  needs:
+    - job: prepare_variables
+      artifacts: true
+
+  before_script:
+    # Login to Quay.io
+    - echo "$QUAY_PASSWORD" | docker login quay.io
+        --username "$QUAY_USERNAME"
+        --password-stdin
+
+    # Initialize Buildx
+    - docker buildx create
+        --use
+        --driver docker-container
+        --name multibuilder
+
+    - docker buildx inspect --bootstrap
+
+  script:
+    - |
+      if [ "$SNAP_INSTALL_PYTHON" = "true" ]; then
+        if [ "$SNAP_UPDATE_MODULES" = "true" ]; then
+          BUILD_TARGET="snap-with-updates-and-python"
+        else
+          BUILD_TARGET="snap-with-python"
+        fi
+      else
+        if [ "$SNAP_UPDATE_MODULES" = "true" ]; then
+          BUILD_TARGET="snap-with-updates"
+        else
+          BUILD_TARGET="snap"
+        fi
+      fi
+      docker buildx build \
+        --platform linux/amd64 \
+        --file ./docker/Dockerfile_CI \
+        --build-arg SNAP_VERSION="${SNAP_VERSION}" \
+        --build-arg SNAP_VERSION_FOLDER="${SNAP_VERSION_FOLDER}" \
+        --build-arg SNAP_UPDATE_MODULES="${SNAP_UPDATE_MODULES}" \
+        --build-arg SNAP_INSTALL_PYTHON="${SNAP_INSTALL_PYTHON}" \
+        --target "${BUILD_TARGET}" \
+        --tag "${QUAY_IMAGE}:${IMAGE_TAG}" \
+        --push \
+        .
+
+  after_script:
+    - docker buildx rm multibuilder || true
+    - docker logout quay.io || true
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'

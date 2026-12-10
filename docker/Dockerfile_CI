@@ -1,0 +1,107 @@
+# Ubuntu + SNAP + optional Python + Snappy
+
+# Usage:
+# SNAP only
+# docker build -f Dockerfile_CI --target snap -t snap:latest .
+
+# SNAP + module updates
+# docker build -f Dockerfile_CI --target snap-with-updates -t snap:updated .
+
+# SNAP + Python
+# docker build -f Dockerfile_CI --target snap-with-python -t snap:python .
+
+# SNAP + module updates + Python
+# docker build -f Dockerfile_CI --target snap-with-updates-and-python -t snap:full .
+
+FROM mambaorg/micromamba:ubuntu26.04 AS base
+
+FROM base AS snap-base
+
+WORKDIR /home/mambauser
+
+USER root
+
+# Build parameters
+ARG SNAP_VERSION=14.0.0
+ARG SNAP_VERSION_FOLDER=14.0
+ARG SNAP_UPDATE_MODULES=false
+ARG SNAP_INSTALL_PYTHON=false
+
+# Install system dependencies
+RUN apt-get -qq update && \
+    apt-get -qq install -y --no-install-recommends \
+        curl \
+        xauth \
+        x11-apps \
+        libxtst6 \
+        libxxf86vm1 && \
+    rm -rf /var/lib/apt/lists/*
+
+# Download and install SNAP
+RUN set -eux; \
+    curl -fL -o /tmp/esa-snap-installer.sh \
+        "https://download.esa.int/step/snap/${SNAP_VERSION_FOLDER}/installers/esa-snap_all_linux-${SNAP_VERSION}.sh"; \
+    sh /tmp/esa-snap-installer.sh -q; \
+    rm /tmp/esa-snap-installer.sh
+
+
+# --------------------------------------------------
+# Optional SNAP module update
+# --------------------------------------------------
+
+FROM snap-base AS snap-updated
+
+RUN set -eux; \
+    if [ "${SNAP_UPDATE_MODULES}" = "true" ]; then \
+        /opt/esa-snap/bin/snap --nosplash --nogui --modules --list --refresh; \
+        /opt/esa-snap/bin/snap --nosplash --nogui --modules --update-all; \
+    else \
+        echo "Skipping SNAP module updates"; \
+    fi
+
+
+# --------------------------------------------------
+# Optional Python and Snappy installation
+# --------------------------------------------------
+
+FROM snap-base AS python-installed
+
+ARG MAMBA_DOCKERFILE_ACTIVATE=1
+
+COPY --chown=$MAMBA_USER:$MAMBA_USER env.yaml /tmp/env.yaml
+
+RUN set -eux; \
+    if [ "${SNAP_INSTALL_PYTHON}" = "true" ]; then \
+        micromamba install -y -n base -f /tmp/env.yaml; \
+        micromamba clean --all --yes; \
+        /opt/esa-snap/bin/snappy-conf /opt/conda/bin/python; \
+    else \
+        echo "Skipping Python and Snappy installation"; \
+    fi
+
+
+# --------------------------------------------------
+# Final stages
+# --------------------------------------------------
+
+# SNAP only
+FROM snap-base AS snap
+
+# SNAP with updated modules
+FROM snap-updated AS snap-with-updates
+
+# SNAP with Python and Snappy
+FROM python-installed AS snap-with-python
+
+# SNAP with updated modules, Python and Snappy
+FROM snap-updated AS snap-with-updates-and-python
+
+COPY --from=python-installed /opt/conda /opt/conda
+COPY --from=python-installed /home/mambauser/.snap /home/mambauser/.snap
+
+
+# Restore default user
+USER $MAMBA_USER
+
+# Start JupyterLab only when Python is installed
+CMD ["sh", "-c", "if [ -x /opt/conda/bin/jupyter ]; then exec /opt/conda/bin/jupyter lab --ip 0.0.0.0 --no-browser; else echo 'Python installation disabled. Container is running.'; exec sleep infinity; fi"]
