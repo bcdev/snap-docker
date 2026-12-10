@@ -69,7 +69,7 @@ prepare_variables:
       dotenv: variables.env
 
 build-multiplatform:
-  image: docker:cli
+  image: docker:29.10.1-cli
 
   variables:
     DOCKER_HOST: tcp://docker:2375
@@ -77,8 +77,10 @@ build-multiplatform:
     DOCKER_DRIVER: overlay2
 
   services:
-    - name: docker:dind
+    - name: docker:29.10.1-dind
       alias: docker
+      variables:
+        HEALTHCHECK_TCP_PORT: "2375"
 
   stage: build
   needs:
@@ -114,6 +116,7 @@ build-multiplatform:
           BUILD_TARGET="snap"
         fi
       fi
+
       docker buildx build \
         --platform linux/amd64 \
         --file ./docker/Dockerfile_CI \
@@ -123,9 +126,7 @@ build-multiplatform:
         --build-arg SNAP_INSTALL_PYTHON="${SNAP_INSTALL_PYTHON}" \
         --target "${BUILD_TARGET}" \
         --tag "${QUAY_IMAGE}:${IMAGE_TAG}" \
-        --push \
-        .
-
+        --push .
   after_script:
     - docker buildx rm multibuilder || true
     - docker logout quay.io || true
