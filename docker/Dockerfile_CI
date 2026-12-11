@@ -68,7 +68,7 @@ FROM snap-base AS python-installed
 
 ARG MAMBA_DOCKERFILE_ACTIVATE=1
 
-COPY --chown=$MAMBA_USER:$MAMBA_USER env.yaml /tmp/env.yaml
+COPY --chown=$MAMBA_USER:$MAMBA_USER docker/env.yaml /tmp/env.yaml
 
 RUN set -eux; \
     if [ "${SNAP_INSTALL_PYTHON}" = "true" ]; then \
