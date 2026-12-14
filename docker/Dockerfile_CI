@@ -2,16 +2,28 @@
 
 # Usage:
 # SNAP only
-# docker build -f Dockerfile_CI --target snap -t snap:latest .
+# docker build -f Dockerfile_CI \
+# --target snap \
+# -t snap:latest .
 
 # SNAP + module updates
-# docker build -f Dockerfile_CI --target snap-with-updates -t snap:updated .
+# docker build -f Dockerfile_CI \
+# --target snap-with-updates \
+# --build-arg SNAP_UPDATE_MODULES=true \
+# -t snap:updated .
 
 # SNAP + Python
-# docker build -f Dockerfile_CI --target snap-with-python -t snap:python .
+# docker build -f Dockerfile_CI \
+# --target snap-with-python \
+# --build-arg SNAP_INSTALL_PYTHON=true \
+# -t snap:python .
 
 # SNAP + module updates + Python
-# docker build -f Dockerfile_CI --target snap-with-updates-and-python -t snap:full .
+# docker build -f Dockerfile_CI \
+# --target snap-with-updates-and-python \
+# --build-arg SNAP_UPDATE_MODULES=true \
+# --build-arg SNAP_INSTALL_PYTHON=true \
+# -t snap:full .
 
 FROM mambaorg/micromamba:ubuntu26.04 AS base
 
@@ -70,15 +82,18 @@ ARG MAMBA_DOCKERFILE_ACTIVATE=1
 
 COPY --chown=$MAMBA_USER:$MAMBA_USER env.yaml /tmp/env.yaml
 
+
 RUN set -eux; \
     if [ "${SNAP_INSTALL_PYTHON}" = "true" ]; then \
         micromamba install -y -n base -f /tmp/env.yaml; \
         micromamba clean --all --yes; \
         /opt/esa-snap/bin/snappy-conf /opt/conda/bin/python; \
+        rm -rf /opt/conda/pkgs/*; \
+        find /opt/conda -type d -name __pycache__ -prune -exec rm -rf '{}' +; \
+        find /opt/conda -type f -name '*.pyc' -delete; \
     else \
         echo "Skipping Python and Snappy installation"; \
     fi
-
 
 # --------------------------------------------------
 # Final stages
@@ -97,8 +112,6 @@ FROM python-installed AS snap-with-python
 FROM snap-updated AS snap-with-updates-and-python
 
 COPY --from=python-installed /opt/conda /opt/conda
-COPY --from=python-installed /home/mambauser/.snap /home/mambauser/.snap
-
 
 # Restore default user
 USER $MAMBA_USER
